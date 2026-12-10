@@ -550,8 +550,8 @@
               </div>
 
               <div class="btn-row">
-                <button type="submit" class="btn-solid-plum">Submit Order &amp; Receipt</button>
-                <button type="button" id="shareWaReceiptBtn" class="btn-solid-wa">Send on WhatsApp</button>
+                <button type="submit" class="btn-solid-wa">Submit Order &amp; Send to 08133802225</button>
+                <button type="button" id="shareWaReceiptBtn" class="btn-outline-plum">Share Receipt File</button>
               </div>
               <div id="confirmedReceiptCard" style="display:none; margin-top:16px; padding:16px; border-radius:16px; border:1px solid #b5e5cf; background:#f2fbf6;"></div>
             </form>
@@ -970,31 +970,68 @@
         $("receiptPreviewBox").style.display = "none"; $("receiptDropzone").style.display = "flex";
       });
 
+      function buildOrderMessageText(order) {
+        const items = order ? order.items : state.cart;
+        const itemsText = items && items.length
+          ? items.map(i => "• " + i.name + " x" + i.qty + " = " + fmt(i.price * i.qty)).join("\n")
+          : "• Direct / Custom Store Order";
+        const amt = order ? order.amount : (cartTotal() || Number(state.customAmount || 0));
+        const ch = order ? order.channel : (state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay"));
+        return [
+          "Hello Vken’s Cosmetics,",
+          order ? "*Order ID:* " + order.id : "",
+          "I have paid via *" + ch + "* to *OPay " + STORE.accountNumber + " (" + STORE.accountName + ")*.",
+          "",
+          "*Customer:* " + (order ? order.name : ($("custName").value.trim() || "Not provided")),
+          "*Phone:* " + (order ? order.phone : ($("custPhone").value.trim() || "Not provided")),
+          "*Delivery Address:* " + (order ? order.address : ($("custAddress").value.trim() || "Not provided")),
+          "*Amount Paid:* " + (amt > 0 ? fmt(amt) : "To be confirmed"),
+          "*Sender / Ref:* " + ((order && order.ref) || $("custRef").value.trim() || "See attached receipt"),
+          "",
+          "*Items:*",
+          itemsText
+        ].filter(Boolean).join("\n");
+      }
+
+      function sendOrderDirectToNumber(order, receiptFile) {
+        const text = buildOrderMessageText(order);
+        const waUrl = "https://wa.me/" + STORE.whatsapp + "?text=" + encodeURIComponent(text);
+        if (receiptFile && navigator.canShare && navigator.canShare({ files: [receiptFile] })) {
+          navigator.share({ title: "Vken’s Cosmetics Order " + (order ? order.id : ""), text, files: [receiptFile] }).catch(() => {
+            const a = document.createElement("a"); a.href = waUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.appendChild(a); a.click(); a.remove();
+          });
+          return waUrl;
+        }
+        const a = document.createElement("a"); a.href = waUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.appendChild(a); a.click(); a.remove();
+        return waUrl;
+      }
+
       $("paymentReceiptForm").addEventListener("submit", e => {
         e.preventDefault();
-        const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim();
+        const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim(), ref = $("custRef").value.trim();
         if (!name || !phone || !address) return showToast("Please fill in your name, phone, and address");
         const orderId = "VK-" + String(new Date().getFullYear()).slice(-2) + Math.floor(1000 + Math.random() * 9000);
         const amount = cartTotal() || Number(state.customAmount || 0);
         const channel = state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay");
-        const order = { id:orderId, name, phone, address, channel, amount, items:[...state.cart], receiptDataUrl:state.receipt ? state.receipt.dataUrl : null, date:new Date().toLocaleString() };
+        const order = { id:orderId, name, phone, address, ref, channel, amount, items:[...state.cart], receiptDataUrl:state.receipt ? state.receipt.dataUrl : null, date:new Date().toLocaleString() };
+        const receiptFile = state.receipt ? state.receipt.file : null;
         state.orders.unshift(order); saveOrders();
         if (state.cart.length) { state.cart = []; saveCart(); renderCart(); }
         renderInbox();
+        const waUrl = sendOrderDirectToNumber(order, receiptFile);
         const card = $("confirmedReceiptCard");
         card.style.display = "block";
-        card.innerHTML = '<strong>Order ' + esc(orderId) + ' Saved with Receipt Image</strong>' +
+        card.innerHTML = '<strong>Order ' + esc(orderId) + ' Sent to 08133802225</strong>' +
           (order.receiptDataUrl ? '<div class="receipt-img-frame"><img src="' + order.receiptDataUrl + '" alt="Order receipt" data-zoom-img="' + order.receiptDataUrl + '" /></div>' : '') +
-          '<div style="margin-top:10px;"><button type="button" class="btn-pill-sm" data-nav-page="orders">View in Orders Inbox →</button></div>';
-        showToast("Order " + orderId + " saved with receipt image");
+          '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<a href="' + waUrl + '" target="_blank" rel="noopener noreferrer" class="btn-pill-sm" style="background:var(--whatsapp);">Open WhatsApp (08133802225)</a>' +
+            '<button type="button" class="btn-pill-sm" data-nav-page="orders">View in Orders Inbox →</button>' +
+          '</div>';
+        showToast("Sending Order " + orderId + " directly to 08133802225");
       });
 
-      $("shareWaReceiptBtn").addEventListener("click", async () => {
-        const text = "Hello Vken’s Cosmetics, I just made a payment to OPay 8133802225 (Oseghale Victory). Customer: " + ($("custName").value.trim() || "Customer");
-        if (state.receipt && state.receipt.file && navigator.canShare && navigator.canShare({ files: [state.receipt.file] })) {
-          try { await navigator.share({ title: "Vken's Cosmetics Receipt", text, files: [state.receipt.file] }); return; } catch {}
-        }
-        window.location.href = "https://wa.me/" + STORE.whatsapp + "?text=" + encodeURIComponent(text);
+      $("shareWaReceiptBtn").addEventListener("click", () => {
+        sendOrderDirectToNumber(state.orders[0] || null, state.receipt ? state.receipt.file : null);
       });
 
       $("copyEmailBtn").addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(STORE.email); showToast("Copied " + STORE.email); });
