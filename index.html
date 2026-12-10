@@ -519,6 +519,19 @@
                 </div>
                 <span style="font-size:0.78rem; color:var(--ink-soft);">Attach your receipt image on the right</span>
               </div>
+
+              <div id="paymentItemsBox" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border);">
+                <p class="step-label" id="paymentItemsTitle">What You Are Ordering (0)</p>
+                <div id="paymentCartList" style="margin-top:10px; display:grid; gap:8px;"></div>
+                <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+                  <select id="quickAddProductSelect" class="form-select" style="flex:1; min-width:180px;" aria-label="Choose a product to add"></select>
+                  <button type="button" id="quickAddProductBtn" class="btn-pill-sm" style="padding:10px 14px;">+ Add Product</button>
+                </div>
+                <div style="margin-top:10px;">
+                  <label for="custOrderNote" style="display:block; margin-bottom:4px; font-size:0.74rem; font-weight:600; color:var(--ink-soft);">Variant / Custom Order Note (Optional)</label>
+                  <input id="custOrderNote" type="text" class="form-input" placeholder="e.g. Vaseline Gluta-Hya Flawless Glow or shade preference" />
+                </div>
+              </div>
             </div>
 
             <form class="panel-card" id="paymentReceiptForm">
@@ -875,6 +888,27 @@
       const total = cartTotal();
       $("amountBoxLabel").textContent = total > 0 ? "Your Cart Total" : "Enter Transfer Amount (₦)";
       $("amountBoxControl").innerHTML = total > 0 ? '<strong class="tabular-nums" style="font-size:1.5rem;color:var(--plum-mid);">' + fmt(total) + '</strong>' : '<input type="number" id="customAmountInput" value="' + esc(state.customAmount) + '" placeholder="e.g. 10000" class="form-input" style="width:170px;font-weight:700;" />';
+
+      const count = cartCount();
+      if ($("paymentItemsTitle")) $("paymentItemsTitle").textContent = "What You Are Ordering (" + count + ")";
+      if ($("paymentCartList")) {
+        $("paymentCartList").innerHTML = state.cart.length
+          ? state.cart.map(i =>
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:12px;background:var(--bg-soft);border:1px solid var(--border);">' +
+                '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+                  '<img src="' + esc(i.image) + '" alt="' + esc(i.name) + '" style="width:44px;height:44px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#fff;" />' +
+                  '<div style="min-width:0;"><div style="font-size:0.84rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(i.name) + '</div><div style="font-size:0.74rem;color:var(--ink-soft);">' + fmt(i.price) + ' each</div></div>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
+                  '<div class="qty-stepper"><button type="button" data-cart-minus="' + i.id + '">−</button><span class="tabular-nums">' + i.qty + '</span><button type="button" data-cart-plus="' + i.id + '">+</button></div>' +
+                  '<strong class="tabular-nums" style="font-size:0.84rem;color:var(--plum-mid);">' + fmt(i.price * i.qty) + '</strong>' +
+                  '<button type="button" data-cart-remove="' + i.id + '" style="background:none;border:0;color:#9d2644;font-size:1rem;cursor:pointer;">×</button>' +
+                '</div>' +
+              '</div>'
+            ).join("")
+          : '<div style="padding:12px;border-radius:12px;border:1px dashed #d3b3d5;background:var(--bg-soft);font-size:0.78rem;color:var(--ink-muted);">No products selected yet. Add products below so their names, prices, and photos appear on your WhatsApp order &amp; receipt.</div>';
+      }
+
       if (typeof syncSendOrderHref === "function") syncSendOrderHref();
       if (typeof scheduleCompositeReceipt === "function" && state.receipt) scheduleCompositeReceipt();
     }
@@ -896,7 +930,20 @@
               '<div>Channel: <strong>' + esc(o.channel) + '</strong></div>' +
               '<div>Amount: <strong style="color:var(--plum-mid);">' + (o.amount ? fmt(o.amount) : "Pending") + '</strong></div>' +
             '</div>' +
-            (o.items.length ? '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:0.84rem;">' + o.items.map(i => '<div>' + esc(i.name) + ' × ' + i.qty + ' — <strong>' + fmt(i.price * i.qty) + '</strong></div>').join("") + '</div>' : '') +
+            ((o.items && o.items.length) || o.orderNote
+              ? '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px;font-size:0.84rem;">' +
+                  (o.items || []).map(i =>
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+                      '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                        (i.image ? '<img src="' + esc(i.image) + '" alt="' + esc(i.name) + '" style="width:38px;height:38px;border-radius:8px;object-fit:cover;flex-shrink:0;" />' : '') +
+                        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(i.name) + ' × ' + i.qty + '</span>' +
+                      '</div>' +
+                      '<strong class="tabular-nums">' + fmt(i.price * i.qty) + '</strong>' +
+                    '</div>'
+                  ).join("") +
+                  (o.orderNote ? '<div style="font-size:0.8rem;color:var(--ink-muted);background:var(--bg-soft);padding:8px 10px;border-radius:8px;"><strong>Note:</strong> ' + esc(o.orderNote) + '</div>' : '') +
+                '</div>'
+              : '') +
           '</div>' +
           '<div>' +
             '<span class="step-label" style="display:block;margin-bottom:8px;">Attached Payment Receipt Image</span>' +
@@ -930,24 +977,26 @@
 
     function buildOrderMessageText(order) {
       const items = order ? order.items : state.cart;
+      const note = order ? (order.orderNote || "") : ($("custOrderNote") ? $("custOrderNote").value.trim() : "");
       const itemsText = items && items.length
-        ? items.map(i => "• " + i.name + " x" + i.qty + " = " + fmt(i.price * i.qty)).join("\n")
-        : "• Direct / Custom Store Order";
+        ? items.map(i => "• " + i.qty + "x " + i.name + " — " + fmt(i.price * i.qty)).join("\n")
+        : (note ? "• " + note : "• Custom Cosmetics Order");
       const amt = order ? order.amount : (cartTotal() || Number(state.customAmount || 0));
       const ch = order ? order.channel : (state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay"));
       return [
         "Hello Vken’s Cosmetics,",
         order ? "*Order ID:* " + order.id : "*Order ID:* " + (state.draftOrderId || makeOrderId()),
-        "I have paid via *" + ch + "* to *OPay " + STORE.accountNumber + " (" + STORE.accountName + ")*.",
+        "",
+        "*ITEMS ORDERED:*",
+        itemsText,
+        items && items.length && note ? "*Note:* " + note : "",
+        "*Total Amount:* " + (amt > 0 ? fmt(amt) : "To be confirmed"),
         "",
         "*Customer:* " + (order ? order.name : ($("custName").value.trim() || "Not provided")),
         "*Phone:* " + (order ? order.phone : ($("custPhone").value.trim() || "Not provided")),
         "*Delivery Address:* " + (order ? order.address : ($("custAddress").value.trim() || "Not provided")),
-        "*Amount Paid:* " + (amt > 0 ? fmt(amt) : "To be confirmed"),
-        "*Sender / Ref:* " + ((order && order.ref) || $("custRef").value.trim() || "See attached receipt"),
-        "",
-        "*Items:*",
-        itemsText
+        "*Paid via:* " + ch + " -> OPay " + STORE.accountNumber + " (" + STORE.accountName + ")",
+        "*Sender / Ref:* " + ((order && order.ref) || $("custRef").value.trim() || "See receipt")
       ].filter(Boolean).join("\n");
     }
 
@@ -964,6 +1013,15 @@
       state.draftOrderId = makeOrderId();
       $("footerYear").textContent = new Date().getFullYear();
       $("otherBankSelect").innerHTML = BANKS.map(b => '<option value="' + esc(b) + '">' + esc(b) + '</option>').join("");
+      if ($("quickAddProductSelect")) {
+        $("quickAddProductSelect").innerHTML = PRODUCTS.map(p => '<option value="' + p.id + '">' + esc(p.name) + ' — ' + fmt(p.price) + '</option>').join("");
+      }
+      if ($("quickAddProductBtn")) {
+        $("quickAddProductBtn").addEventListener("click", () => {
+          const id = Number($("quickAddProductSelect").value);
+          if (id) addToCart(id, 1);
+        });
+      }
       loadSaved(); renderShop(); renderCart(); renderPayment(); renderInbox();
 
       $("getStartedBtn").addEventListener("click", () => navigate("shop"));
@@ -992,24 +1050,42 @@
       });
       $("otherBankSelect").addEventListener("change", e => { state.selectedBank = e.target.value; renderPayment(); });
 
+      function loadThumbImg(src) {
+        return new Promise(resolve => {
+          if (!src || window.location.protocol === "file:") return resolve(null);
+          const ti = new Image();
+          ti.crossOrigin = "anonymous";
+          ti.onload = () => resolve(ti);
+          ti.onerror = () => resolve(null);
+          ti.src = src;
+        });
+      }
+
       function generateCompositeReceipt(rawDataUrl, cb) {
-        const img = new Image();
-        img.onerror = () => cb(rawDataUrl);
-        img.onload = () => {
+        const startDraw = async (attachedImg) => {
           try {
+            const thumbs = await Promise.all(state.cart.map(i => loadThumbImg(i.image)));
             const w = 900, pad = 42, cw = w - pad * 2;
             const channel = state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay");
             const amount = cartTotal() || Number(state.customAmount || 0);
-            const items = state.cart.length ? state.cart.map(i => i.name + " x" + i.qty + " — " + fmt(i.price * i.qty)) : ["Direct / Custom Store Order"];
-            const maxImgW = cw - 24, maxImgH = 680;
-            const ratio = (img.width && img.height) ? Math.min(maxImgW / img.width, maxImgH / img.height, 1.35) : 1;
-            const dw = Math.max(220, Math.round(img.width * ratio));
-            const dh = Math.max(220, Math.round(img.height * ratio));
-            const headerH = 140, detailsH = 220, itemsH = 64 + items.length * 28, imgSecH = 72 + dh + 30, footerH = 54;
+            const noteText = $("custOrderNote") ? $("custOrderNote").value.trim() : "";
+            const hasCart = state.cart.length > 0;
+            const rowH = 58;
+            const itemsBlockH = hasCart ? state.cart.length * rowH : 36;
+            const noteH = noteText ? 26 : 0;
+
+            let dw = 0, dh = 0;
+            if (attachedImg) {
+              const maxImgW = cw - 24, maxImgH = 680;
+              const ratio = (attachedImg.width && attachedImg.height) ? Math.min(maxImgW / attachedImg.width, maxImgH / attachedImg.height, 1.35) : 1;
+              dw = Math.max(220, Math.round(attachedImg.width * ratio));
+              dh = Math.max(220, Math.round(attachedImg.height * ratio));
+            }
+            const headerH = 140, detailsH = 220, itemsH = 64 + itemsBlockH + noteH + 14, imgSecH = attachedImg ? 72 + dh + 30 : 0, footerH = 54;
             const totalH = headerH + detailsH + itemsH + imgSecH + footerH;
             const c = document.createElement("canvas"); c.width = w; c.height = totalH;
             const ctx = c.getContext("2d");
-            if (!ctx) return cb(rawDataUrl);
+            if (!ctx) return cb(rawDataUrl || "");
 
             ctx.fillStyle = "#fdf9fc"; ctx.fillRect(0, 0, w, totalH);
             const grad = ctx.createLinearGradient(0, 0, w, headerH);
@@ -1022,7 +1098,7 @@
             ctx.fillStyle = "#f4d4a7"; ctx.font = "600 16px sans-serif";
             ctx.fillText(new Date().toLocaleString(), pad, 118);
             ctx.textAlign = "right";
-            ctx.fillStyle = "#f2c4cd"; ctx.font = "700 12px sans-serif"; ctx.fillText("TOTAL PAID", w - pad, 54);
+            ctx.fillStyle = "#f2c4cd"; ctx.font = "700 12px sans-serif"; ctx.fillText("TOTAL AMOUNT", w - pad, 54);
             ctx.fillStyle = "#f4d4a7"; ctx.font = "700 28px sans-serif"; ctx.fillText(amount > 0 ? fmt(amount) : "Pending", w - pad, 92);
             ctx.textAlign = "left";
 
@@ -1037,31 +1113,71 @@
             field("CUSTOMER NAME", $("custName").value.trim() || "Not provided", col1, y + 32);
             field("PHONE / WHATSAPP", $("custPhone").value.trim() || "Not provided", col2, y + 32);
             field("PAYMENT CHANNEL", channel + " -> OPay 8133802225", col1, y + 98);
-            field("SENDER / REF", $("custRef").value.trim() || "Attached below", col2, y + 98);
+            field("SENDER / REF", $("custRef").value.trim() || "See receipt", col2, y + 98);
             field("DELIVERY ADDRESS", $("custAddress").value.trim() || "Not provided", col1, y + 158);
 
             y += detailsH;
             ctx.fillStyle = "#ffffff"; ctx.fillRect(pad, y, cw, itemsH - 16); ctx.strokeRect(pad, y, cw, itemsH - 16);
-            ctx.fillStyle = "#7d5e78"; ctx.font = "700 11px sans-serif"; ctx.fillText("ORDERED ITEMS", col1, y + 28);
-            ctx.fillStyle = "#220b2e"; ctx.font = "500 16px sans-serif";
-            items.forEach((line, idx) => ctx.fillText("• " + line.slice(0, 74), col1, y + 54 + idx * 26));
+            ctx.fillStyle = "#7d5e78"; ctx.font = "700 11px sans-serif";
+            ctx.fillText(hasCart ? "WHAT WAS ORDERED (" + cartCount() + " ITEMS)" : "WHAT WAS ORDERED", col1, y + 28);
+            let ry = y + 44;
+            if (hasCart) {
+              state.cart.forEach((item, idx) => {
+                if (thumbs[idx]) {
+                  try { ctx.drawImage(thumbs[idx], col1, ry, 44, 44); } catch {}
+                } else {
+                  ctx.fillStyle = "#f7eff6"; ctx.fillRect(col1, ry, 44, 44);
+                }
+                const tx = col1 + 56;
+                ctx.fillStyle = "#220b2e"; ctx.font = "600 16px sans-serif";
+                ctx.fillText(item.name.slice(0, 44), tx, ry + 19);
+                ctx.fillStyle = "#7d5e78"; ctx.font = "500 13px sans-serif";
+                ctx.fillText("Qty: " + item.qty + " · " + fmt(item.price) + " each", tx, ry + 38);
+                ctx.textAlign = "right"; ctx.fillStyle = "#5b1980"; ctx.font = "700 16px sans-serif";
+                ctx.fillText(fmt(item.price * item.qty), w - pad - 18, ry + 27);
+                ctx.textAlign = "left";
+                ry += rowH;
+              });
+            } else if (!noteText) {
+              ctx.fillStyle = "#5e4260"; ctx.font = "500 15px sans-serif";
+              ctx.fillText("Custom Cosmetics Order", col1, ry + 16);
+              ry += 36;
+            }
+            if (noteText) {
+              ctx.fillStyle = "#5b1980"; ctx.font = "600 14px sans-serif";
+              ctx.fillText("Note: " + noteText.slice(0, 74), col1, ry + 16);
+            }
 
-            y += itemsH;
-            ctx.fillStyle = "#f2fbf6"; ctx.strokeStyle = "#b5e5cf";
-            ctx.fillRect(pad, y, cw, imgSecH - 14); ctx.strokeRect(pad, y, cw, imgSecH - 14);
-            ctx.fillStyle = "#134e36"; ctx.font = "700 13px sans-serif";
-            ctx.fillText("ATTACHED TRANSFER RECEIPT IMAGE", col1, y + 32);
-            const ix = Math.round((w - dw) / 2), iy = y + 50;
-            ctx.fillStyle = "#ffffff"; ctx.fillRect(ix - 5, iy - 5, dw + 10, dh + 10);
-            ctx.drawImage(img, ix, iy, dw, dh);
+            if (attachedImg) {
+              y += itemsH;
+              ctx.fillStyle = "#f2fbf6"; ctx.strokeStyle = "#b5e5cf";
+              ctx.fillRect(pad, y, cw, imgSecH - 14); ctx.strokeRect(pad, y, cw, imgSecH - 14);
+              ctx.fillStyle = "#134e36"; ctx.font = "700 13px sans-serif";
+              ctx.fillText("ATTACHED TRANSFER RECEIPT IMAGE", col1, y + 32);
+              const ix = Math.round((w - dw) / 2), iy = y + 50;
+              ctx.fillStyle = "#ffffff"; ctx.fillRect(ix - 5, iy - 5, dw + 10, dh + 10);
+              ctx.drawImage(attachedImg, ix, iy, dw, dh);
+            }
 
             ctx.fillStyle = "#7d5e78"; ctx.font = "600 13px sans-serif"; ctx.textAlign = "center";
             ctx.fillText("Vken’s Cosmetics · OPay 8133802225 (Oseghale Victory)", w / 2, totalH - 20);
-            cb(c.toDataURL("image/jpeg", 0.86));
+            try {
+              cb(c.toDataURL("image/jpeg", 0.86));
+            } catch {
+              cb(rawDataUrl || "");
+            }
           } catch {
-            cb(rawDataUrl);
+            cb(rawDataUrl || "");
           }
         };
+
+        if (!rawDataUrl) {
+          startDraw(null);
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => cb(rawDataUrl);
+        img.onload = () => startDraw(img);
         img.src = rawDataUrl;
       }
 
@@ -1131,7 +1247,7 @@
         $("receiptPreviewBox").style.display = "none"; $("receiptDropzone").style.display = "flex";
       });
 
-      ["custName", "custPhone", "custAddress", "custRef"].forEach(id => {
+      ["custName", "custPhone", "custAddress", "custRef", "custOrderNote"].forEach(id => {
         const el = $(id);
         if (el) el.addEventListener("input", () => { syncSendOrderHref(); scheduleCompositeReceipt(); });
       });
@@ -1139,19 +1255,32 @@
 
       function recordSubmittedOrder() {
         const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim(), ref = $("custRef").value.trim();
+        const orderNote = $("custOrderNote") ? $("custOrderNote").value.trim() : "";
         const orderId = state.draftOrderId;
         const amount = cartTotal() || Number(state.customAmount || 0);
         const channel = state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay");
-        const order = { id:orderId, name, phone, address, ref, channel, amount, items:[...state.cart], receiptDataUrl:state.receipt ? state.receipt.dataUrl : null, date:new Date().toLocaleString() };
+        const order = { id:orderId, name, phone, address, ref, orderNote, channel, amount, items:[...state.cart], receiptDataUrl:state.receipt ? state.receipt.dataUrl : null, date:new Date().toLocaleString() };
         const waUrl = getDirectWaUrl(order);
         state.orders.unshift(order); saveOrders();
-        if (state.cart.length) { state.cart = []; saveCart(); renderCart(); }
+        if (state.cart.length) { state.cart = []; saveCart(); renderCart(); renderPayment(); }
+        if ($("custOrderNote")) $("custOrderNote").value = "";
         renderInbox();
         state.draftOrderId = makeOrderId();
         syncSendOrderHref();
         const card = $("confirmedReceiptCard");
         card.style.display = "block";
         card.innerHTML = '<strong>Order ' + esc(orderId) + ' Sent via WhatsApp</strong>' +
+          (order.items.length
+            ? '<div style="margin-top:10px;display:grid;gap:6px;">' + order.items.map(i =>
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;padding:6px 10px;border-radius:10px;border:1px solid #d6efe2;font-size:0.82rem;">' +
+                  '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                    '<img src="' + esc(i.image) + '" alt="' + esc(i.name) + '" style="width:36px;height:36px;border-radius:6px;object-fit:cover;flex-shrink:0;" />' +
+                    '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(i.name) + ' × ' + i.qty + '</span>' +
+                  '</div>' +
+                  '<strong class="tabular-nums">' + fmt(i.price * i.qty) + '</strong>' +
+                '</div>'
+              ).join("") + '</div>'
+            : '') +
           (order.receiptDataUrl ? '<div class="receipt-img-frame"><img src="' + order.receiptDataUrl + '" alt="Order receipt" data-zoom-img="' + order.receiptDataUrl + '" /></div>' : '') +
           '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">' +
             '<a href="' + waUrl + '" target="_blank" rel="noopener noreferrer" class="btn-pill-sm" style="background:var(--whatsapp);">Send Order on WhatsApp</a>' +
