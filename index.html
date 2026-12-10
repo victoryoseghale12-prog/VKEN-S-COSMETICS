@@ -547,12 +547,12 @@
 
               <div style="margin-top:14px;">
                 <span style="display:block; margin-bottom:6px; font-size:0.78rem; font-weight:600;">Attach Payment Receipt Image (Generates Full Receipt Image With Details)</span>
-                <div class="receipt-drop" id="receiptDropzone">
+                <label for="receiptFileInput" class="receipt-drop" id="receiptDropzone">
                   <strong style="font-size:0.9rem; pointer-events:none;">Tap to upload OPay / PalmPay / Moniepoint / Bank receipt</strong>
                   <span class="btn-pill-sm" style="margin-top:10px; pointer-events:none;">Choose Receipt Image</span>
                   <span style="font-size:0.76rem; color:var(--ink-soft); margin-top:8px; pointer-events:none;">PNG, JPG, WebP accepted · Actual image shows immediately</span>
                   <input type="file" id="receiptFileInput" accept="image/*" class="receipt-file-overlay" aria-label="Attach payment receipt image" />
-                </div>
+                </label>
                 <div class="receipt-preview-card" id="receiptPreviewBox" style="display:none;">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                     <div style="min-width:0;">
@@ -577,7 +577,7 @@
               </div>
 
               <div class="btn-row">
-                <a id="sendOrderLink" href="https://api.whatsapp.com/send?phone=2348133802225" target="_blank" rel="noopener noreferrer" class="btn-solid-wa">Send Order</a>
+                <button type="submit" id="sendOrderBtn" class="btn-solid-wa">Send Order</button>
               </div>
               <div id="confirmedReceiptCard" style="display:none; margin-top:16px; padding:16px; border-radius:16px; border:1px solid #b5e5cf; background:#f2fbf6;"></div>
             </form>
@@ -702,8 +702,7 @@
         <strong id="drawerTotal" class="tabular-nums" style="font-size:1.35rem; color:var(--plum-mid);">₦0</strong>
       </div>
       <div style="display:grid; gap:8px;">
-        <button type="button" id="drawerGoPayBtn" class="btn-solid-plum">Proceed to Payment &amp; Attach Receipt</button>
-        <a id="drawerWhatsappBtn" href="https://wa.me/2348133802225" target="_blank" rel="noopener noreferrer" class="btn-solid-wa">Send Order on WhatsApp</a>
+        <button type="button" id="drawerGoPayBtn" class="btn-solid-plum">Proceed to Payment &amp; Send Order</button>
       </div>
     </div>
   </aside>
@@ -867,11 +866,6 @@
           '<button type="button" data-cart-remove="' + i.id + '" style="background:none;border:0;color:#9d2644;font-size:1.1rem;cursor:pointer;">×</button>' +
         '</div>'
       ).join("") : '<div style="padding:48px 12px;text-align:center;color:var(--ink-soft);"><strong>Your cart is empty</strong></div>';
-      const lines = state.cart.map(i => "• " + i.name + " x" + i.qty + " — " + fmt(i.price * i.qty)).join("\n");
-      const waText = state.cart.length
-        ? "Hello Vken’s Cosmetics, I would like to order:\n\n" + lines + "\n\nTotal: " + fmt(cartTotal()) + "\nPayment Account: OPay " + STORE.accountNumber + " (" + STORE.accountName + ")"
-        : "Hello Vken’s Cosmetics, I would like to make an order.";
-      $("drawerWhatsappBtn").href = "https://api.whatsapp.com/send?phone=" + STORE.whatsapp + "&text=" + encodeURIComponent(waText);
     }
 
     function renderPayment() {
@@ -1253,23 +1247,59 @@
       });
       syncSendOrderHref();
 
-      function recordSubmittedOrder() {
+      async function recordSubmittedOrder() {
         const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim(), ref = $("custRef").value.trim();
         const orderNote = $("custOrderNote") ? $("custOrderNote").value.trim() : "";
         const orderId = state.draftOrderId;
         const amount = cartTotal() || Number(state.customAmount || 0);
         const channel = state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay");
-        const order = { id:orderId, name, phone, address, ref, orderNote, channel, amount, items:[...state.cart], receiptDataUrl:state.receipt ? state.receipt.dataUrl : null, date:new Date().toLocaleString() };
+        const channelId = state.payMethod || "opay";
+
+        let finalReceiptUrl = state.receipt ? state.receipt.dataUrl : null;
+        if (state.receipt && state.receipt.rawDataUrl) {
+          finalReceiptUrl = await new Promise(res => generateCompositeReceipt(state.receipt.rawDataUrl, res));
+        } else if (!finalReceiptUrl && (state.cart.length || orderNote)) {
+          finalReceiptUrl = await new Promise(res => generateCompositeReceipt(null, res));
+        }
+
+        const order = { id:orderId, name, phone, address, ref, orderNote, channel, amount, items:[...state.cart], receiptDataUrl:finalReceiptUrl || null, date:new Date().toLocaleString() };
+
+        if (window.location.protocol.startsWith("http")) {
+          try {
+            const resp = await fetch("/api/orders", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: orderId,
+                customerName: name,
+                customerPhone: phone,
+                deliveryAddress: address,
+                senderRef: ref,
+                paymentChannel: channel,
+                paymentChannelId: channelId,
+                amount,
+                items: state.cart,
+                orderNote,
+                receiptDataUrl: order.receiptDataUrl,
+                receiptFileName: order.receiptDataUrl ? orderId + "-receipt.jpg" : null
+              })
+            });
+            if (resp.ok) {
+              const saved = await resp.json();
+              if (saved && saved.receiptUrl) order.receiptDataUrl = saved.receiptUrl;
+            }
+          } catch {}
+        }
+
         const waUrl = getDirectWaUrl(order);
         state.orders.unshift(order); saveOrders();
         if (state.cart.length) { state.cart = []; saveCart(); renderCart(); renderPayment(); }
         if ($("custOrderNote")) $("custOrderNote").value = "";
         renderInbox();
         state.draftOrderId = makeOrderId();
-        syncSendOrderHref();
         const card = $("confirmedReceiptCard");
         card.style.display = "block";
-        card.innerHTML = '<strong>Order ' + esc(orderId) + ' Sent via WhatsApp</strong>' +
+        card.innerHTML = '<strong>Order ' + esc(orderId) + ' Saved &amp; Sent</strong>' +
           (order.items.length
             ? '<div style="margin-top:10px;display:grid;gap:6px;">' + order.items.map(i =>
                 '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;padding:6px 10px;border-radius:10px;border:1px solid #d6efe2;font-size:0.82rem;">' +
@@ -1283,35 +1313,34 @@
             : '') +
           (order.receiptDataUrl ? '<div class="receipt-img-frame"><img src="' + order.receiptDataUrl + '" alt="Order receipt" data-zoom-img="' + order.receiptDataUrl + '" /></div>' : '') +
           '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<a href="' + waUrl + '" target="_blank" rel="noopener noreferrer" class="btn-pill-sm" style="background:var(--whatsapp);">Send Order on WhatsApp</a>' +
             (order.receiptDataUrl ? '<a href="' + order.receiptDataUrl + '" download="' + esc(orderId + '-receipt.jpg') + '" class="btn-pill-sm" style="background:#f3eaf4;color:var(--ink);">Save Receipt Image</a>' : '') +
             '<button type="button" class="btn-pill-sm" data-nav-page="orders">View in Orders Inbox →</button>' +
           '</div>';
-        showToast("Order " + orderId + " sent on WhatsApp");
+        showToast("Order " + orderId + " sent! Receipt image & details saved.");
         return waUrl;
       }
 
-      $("sendOrderLink").addEventListener("click", e => {
-        const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim();
-        if (!name || !phone || !address) {
-          e.preventDefault();
-          $("paymentReceiptForm").reportValidity();
-          showToast("Please fill in your name, phone, and address");
-          return;
-        }
-        $("sendOrderLink").href = getDirectWaUrl(null);
-        recordSubmittedOrder();
-      });
-
-      $("paymentReceiptForm").addEventListener("submit", e => {
+      $("paymentReceiptForm").addEventListener("submit", async e => {
         e.preventDefault();
         const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim();
         if (!name || !phone || !address) {
           $("paymentReceiptForm").reportValidity();
           return showToast("Please fill in your name, phone, and address");
         }
-        const waUrl = recordSubmittedOrder();
-        window.location.href = waUrl;
+        const btn = $("sendOrderBtn");
+        if (btn) { btn.disabled = true; btn.textContent = "Sending Order…"; }
+        try {
+          const waUrl = await recordSubmittedOrder();
+          const a = document.createElement("a");
+          a.href = waUrl;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = "Send Order"; }
+        }
       });
 
       $("copyEmailBtn").addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(STORE.email); showToast("Copied " + STORE.email); });
