@@ -312,8 +312,12 @@
     @media (min-width: 640px) { .btn-row { flex-direction: row; } }
 
     .receipt-drop {
-      margin-top: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
-      padding: 22px 16px; border-radius: 16px; border: 2px dashed #d3b3d5; background: var(--bg-soft); cursor: pointer;
+      position: relative; overflow: hidden; margin-top: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+      padding: 22px 16px; border-radius: 16px; border: 2px dashed #d3b3d5; background: var(--bg-soft); cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .receipt-drop:hover { border-color: var(--plum-mid); background: #f5ebf4; }
+    .receipt-file-overlay {
+      position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 2;
     }
     .receipt-preview-card {
       margin-top: 8px; border-radius: 16px; border: 1px solid #b5e5cf; background: #f2fbf6; padding: 12px;
@@ -322,7 +326,7 @@
       margin-top: 10px; border-radius: 12px; border: 1px solid #d6efe2; background: #ffffff; padding: 8px; position: relative;
     }
     .receipt-img-frame img {
-      width: 100%; max-height: 320px; object-fit: contain; margin: 0 auto; cursor: zoom-in; border-radius: 8px;
+      width: 100%; height: auto; max-height: 420px; object-fit: contain; margin: 0 auto; cursor: zoom-in; border-radius: 8px;
     }
     .inbox-card {
       background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px;
@@ -529,22 +533,32 @@
               </div>
 
               <div style="margin-top:14px;">
-                <span style="display:block; margin-bottom:6px; font-size:0.78rem; font-weight:600;">Attach Payment Receipt Image (Shows Actual Image)</span>
-                <label class="receipt-drop" id="receiptDropzone">
-                  <strong style="font-size:0.9rem;">Tap to upload OPay / PalmPay / Moniepoint / Bank receipt</strong>
-                  <span style="font-size:0.76rem; color:var(--ink-soft); margin-top:4px;">PNG, JPG, WebP accepted</span>
-                  <input type="file" id="receiptFileInput" accept="image/*" style="display:none;" />
-                </label>
+                <span style="display:block; margin-bottom:6px; font-size:0.78rem; font-weight:600;">Attach Payment Receipt Image (Generates Full Receipt Image With Details)</span>
+                <div class="receipt-drop" id="receiptDropzone">
+                  <strong style="font-size:0.9rem; pointer-events:none;">Tap to upload OPay / PalmPay / Moniepoint / Bank receipt</strong>
+                  <span class="btn-pill-sm" style="margin-top:10px; pointer-events:none;">Choose Receipt Image</span>
+                  <span style="font-size:0.76rem; color:var(--ink-soft); margin-top:8px; pointer-events:none;">PNG, JPG, WebP accepted · Actual image shows immediately</span>
+                  <input type="file" id="receiptFileInput" accept="image/*" class="receipt-file-overlay" aria-label="Attach payment receipt image" />
+                </div>
                 <div class="receipt-preview-card" id="receiptPreviewBox" style="display:none;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                     <div style="min-width:0;">
                       <div id="receiptFileName" style="font-size:0.86rem; font-weight:700; color:#134e36; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
                       <div id="receiptFileSize" style="font-size:0.74rem; color:#2d6e52;"></div>
                     </div>
-                    <button type="button" id="removeReceiptBtn" class="btn-pill-sm" style="background:#fff; color:#9d2644; border:1px solid #f0ccd6;">Remove</button>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                      <label class="btn-pill-sm" style="position:relative; overflow:hidden; background:#fff; color:#134e36; border:1px solid #b5e5cf; display:inline-flex; align-items:center;">
+                        <span>Change</span>
+                        <input type="file" id="receiptReplaceInput" accept="image/*" class="receipt-file-overlay" aria-label="Change receipt image" />
+                      </label>
+                      <button type="button" id="removeReceiptBtn" class="btn-pill-sm" style="background:#fff; color:#9d2644; border:1px solid #f0ccd6;">Remove</button>
+                    </div>
                   </div>
                   <div class="receipt-img-frame">
-                    <img id="receiptThumbImg" alt="Uploaded payment receipt" />
+                    <img id="receiptThumbImg" alt="Generated order and payment receipt" />
+                  </div>
+                  <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+                    <a id="saveGeneratedReceiptBtn" href="#" download="vkens-receipt.jpg" class="btn-pill-sm">Save Receipt Image</a>
                   </div>
                 </div>
               </div>
@@ -862,6 +876,7 @@
       $("amountBoxLabel").textContent = total > 0 ? "Your Cart Total" : "Enter Transfer Amount (₦)";
       $("amountBoxControl").innerHTML = total > 0 ? '<strong class="tabular-nums" style="font-size:1.5rem;color:var(--plum-mid);">' + fmt(total) + '</strong>' : '<input type="number" id="customAmountInput" value="' + esc(state.customAmount) + '" placeholder="e.g. 10000" class="form-input" style="width:170px;font-weight:700;" />';
       if (typeof syncSendOrderHref === "function") syncSendOrderHref();
+      if (typeof scheduleCompositeReceipt === "function" && state.receipt) scheduleCompositeReceipt();
     }
 
     function renderInbox() {
@@ -977,39 +992,148 @@
       });
       $("otherBankSelect").addEventListener("change", e => { state.selectedBank = e.target.value; renderPayment(); });
 
-      $("receiptFileInput").addEventListener("change", e => {
-        const file = e.target.files && e.target.files[0]; if (!file) return;
+      function generateCompositeReceipt(rawDataUrl, cb) {
+        const img = new Image();
+        img.onerror = () => cb(rawDataUrl);
+        img.onload = () => {
+          try {
+            const w = 900, pad = 42, cw = w - pad * 2;
+            const channel = state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay");
+            const amount = cartTotal() || Number(state.customAmount || 0);
+            const items = state.cart.length ? state.cart.map(i => i.name + " x" + i.qty + " — " + fmt(i.price * i.qty)) : ["Direct / Custom Store Order"];
+            const maxImgW = cw - 24, maxImgH = 680;
+            const ratio = (img.width && img.height) ? Math.min(maxImgW / img.width, maxImgH / img.height, 1.35) : 1;
+            const dw = Math.max(220, Math.round(img.width * ratio));
+            const dh = Math.max(220, Math.round(img.height * ratio));
+            const headerH = 140, detailsH = 220, itemsH = 64 + items.length * 28, imgSecH = 72 + dh + 30, footerH = 54;
+            const totalH = headerH + detailsH + itemsH + imgSecH + footerH;
+            const c = document.createElement("canvas"); c.width = w; c.height = totalH;
+            const ctx = c.getContext("2d");
+            if (!ctx) return cb(rawDataUrl);
+
+            ctx.fillStyle = "#fdf9fc"; ctx.fillRect(0, 0, w, totalH);
+            const grad = ctx.createLinearGradient(0, 0, w, headerH);
+            grad.addColorStop(0, "#2e0846"); grad.addColorStop(1, "#5b1980");
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, w, headerH);
+            ctx.fillStyle = "#f2c4cd"; ctx.font = "700 13px sans-serif";
+            ctx.fillText("VKEN’S COSMETICS · ORDER & PAYMENT RECEIPT", pad, 42);
+            ctx.fillStyle = "#ffffff"; ctx.font = "700 34px Georgia, serif";
+            ctx.fillText("Order " + (state.draftOrderId || makeOrderId()), pad, 88);
+            ctx.fillStyle = "#f4d4a7"; ctx.font = "600 16px sans-serif";
+            ctx.fillText(new Date().toLocaleString(), pad, 118);
+            ctx.textAlign = "right";
+            ctx.fillStyle = "#f2c4cd"; ctx.font = "700 12px sans-serif"; ctx.fillText("TOTAL PAID", w - pad, 54);
+            ctx.fillStyle = "#f4d4a7"; ctx.font = "700 28px sans-serif"; ctx.fillText(amount > 0 ? fmt(amount) : "Pending", w - pad, 92);
+            ctx.textAlign = "left";
+
+            let y = headerH + 24;
+            ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#eadae9"; ctx.lineWidth = 2;
+            ctx.fillRect(pad, y, cw, detailsH - 22); ctx.strokeRect(pad, y, cw, detailsH - 22);
+            const col1 = pad + 20, col2 = pad + cw / 2 + 10;
+            const field = (lbl, val, x, fy) => {
+              ctx.fillStyle = "#7d5e78"; ctx.font = "700 11px sans-serif"; ctx.fillText(lbl, x, fy);
+              ctx.fillStyle = "#220b2e"; ctx.font = "600 18px sans-serif"; ctx.fillText(String(val || "Not provided").slice(0, 38), x, fy + 24);
+            };
+            field("CUSTOMER NAME", $("custName").value.trim() || "Not provided", col1, y + 32);
+            field("PHONE / WHATSAPP", $("custPhone").value.trim() || "Not provided", col2, y + 32);
+            field("PAYMENT CHANNEL", channel + " -> OPay 8133802225", col1, y + 98);
+            field("SENDER / REF", $("custRef").value.trim() || "Attached below", col2, y + 98);
+            field("DELIVERY ADDRESS", $("custAddress").value.trim() || "Not provided", col1, y + 158);
+
+            y += detailsH;
+            ctx.fillStyle = "#ffffff"; ctx.fillRect(pad, y, cw, itemsH - 16); ctx.strokeRect(pad, y, cw, itemsH - 16);
+            ctx.fillStyle = "#7d5e78"; ctx.font = "700 11px sans-serif"; ctx.fillText("ORDERED ITEMS", col1, y + 28);
+            ctx.fillStyle = "#220b2e"; ctx.font = "500 16px sans-serif";
+            items.forEach((line, idx) => ctx.fillText("• " + line.slice(0, 74), col1, y + 54 + idx * 26));
+
+            y += itemsH;
+            ctx.fillStyle = "#f2fbf6"; ctx.strokeStyle = "#b5e5cf";
+            ctx.fillRect(pad, y, cw, imgSecH - 14); ctx.strokeRect(pad, y, cw, imgSecH - 14);
+            ctx.fillStyle = "#134e36"; ctx.font = "700 13px sans-serif";
+            ctx.fillText("ATTACHED TRANSFER RECEIPT IMAGE", col1, y + 32);
+            const ix = Math.round((w - dw) / 2), iy = y + 50;
+            ctx.fillStyle = "#ffffff"; ctx.fillRect(ix - 5, iy - 5, dw + 10, dh + 10);
+            ctx.drawImage(img, ix, iy, dw, dh);
+
+            ctx.fillStyle = "#7d5e78"; ctx.font = "600 13px sans-serif"; ctx.textAlign = "center";
+            ctx.fillText("Vken’s Cosmetics · OPay 8133802225 (Oseghale Victory)", w / 2, totalH - 20);
+            cb(c.toDataURL("image/jpeg", 0.86));
+          } catch {
+            cb(rawDataUrl);
+          }
+        };
+        img.src = rawDataUrl;
+      }
+
+      function showReceiptPreview(dataUrl) {
+        $("receiptDropzone").style.display = "none";
+        $("receiptPreviewBox").style.display = "block";
+        $("receiptFileName").textContent = "Generated Receipt Image Ready";
+        $("receiptFileSize").textContent = "Includes your order details & attached transfer photo";
+        $("receiptThumbImg").src = dataUrl;
+        $("receiptThumbImg").onclick = () => { $("lightboxImg").src = dataUrl; $("lightbox").classList.add("open"); };
+        if ($("saveGeneratedReceiptBtn")) {
+          $("saveGeneratedReceiptBtn").href = dataUrl;
+          $("saveGeneratedReceiptBtn").download = (state.draftOrderId || "vkens") + "-receipt.jpg";
+        }
+      }
+
+      let receiptGenTimer = null;
+      function scheduleCompositeReceipt() {
+        if (!state.receipt || !state.receipt.rawDataUrl) return;
+        clearTimeout(receiptGenTimer);
+        receiptGenTimer = setTimeout(() => {
+          generateCompositeReceipt(state.receipt.rawDataUrl, composed => {
+            if (!state.receipt) return;
+            state.receipt.dataUrl = composed;
+            showReceiptPreview(composed);
+          });
+        }, 120);
+      }
+
+      function handleReceiptFilePicked(e) {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
         const reader = new FileReader();
         reader.onload = () => {
+          const rawResult = String(reader.result || "");
+          if (!rawResult) return showToast("Could not read receipt image");
           const img = new Image();
+          img.onerror = () => {
+            state.receipt = { file, name: file.name, rawDataUrl: rawResult, dataUrl: rawResult };
+            showReceiptPreview(rawResult);
+            scheduleCompositeReceipt();
+            showToast("Receipt image attached");
+          };
           img.onload = () => {
-            const max = 1200; let w = img.width, h = img.height;
+            const max = 1000; let w = img.width, h = img.height;
             if (w > max || h > max) { if (w > h) { h = Math.round(h*max/w); w = max; } else { w = Math.round(w*max/h); h = max; } }
             const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
             canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-            const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-            state.receipt = { file, name: file.name, dataUrl };
-            $("receiptDropzone").style.display = "none";
-            $("receiptPreviewBox").style.display = "block";
-            $("receiptFileName").textContent = file.name;
-            $("receiptFileSize").textContent = "Receipt image attached";
-            $("receiptThumbImg").src = dataUrl;
-            $("receiptThumbImg").onclick = () => { $("lightboxImg").src = dataUrl; $("lightbox").classList.add("open"); };
-            showToast("Receipt image attached");
+            const rawCompressed = canvas.toDataURL("image/jpeg", 0.84);
+            state.receipt = { file, name: file.name, rawDataUrl: rawCompressed, dataUrl: rawCompressed };
+            showReceiptPreview(rawCompressed);
+            scheduleCompositeReceipt();
+            showToast("Generated receipt image with your details");
           };
-          img.src = String(reader.result || "");
+          img.src = rawResult;
         };
         reader.readAsDataURL(file);
-      });
+      }
+
+      $("receiptFileInput").addEventListener("change", handleReceiptFilePicked);
+      if ($("receiptReplaceInput")) $("receiptReplaceInput").addEventListener("change", handleReceiptFilePicked);
 
       $("removeReceiptBtn").addEventListener("click", () => {
         state.receipt = null; $("receiptFileInput").value = "";
+        if ($("receiptReplaceInput")) $("receiptReplaceInput").value = "";
         $("receiptPreviewBox").style.display = "none"; $("receiptDropzone").style.display = "flex";
       });
 
       ["custName", "custPhone", "custAddress", "custRef"].forEach(id => {
         const el = $(id);
-        if (el) el.addEventListener("input", syncSendOrderHref);
+        if (el) el.addEventListener("input", () => { syncSendOrderHref(); scheduleCompositeReceipt(); });
       });
       syncSendOrderHref();
 
@@ -1031,6 +1155,7 @@
           (order.receiptDataUrl ? '<div class="receipt-img-frame"><img src="' + order.receiptDataUrl + '" alt="Order receipt" data-zoom-img="' + order.receiptDataUrl + '" /></div>' : '') +
           '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">' +
             '<a href="' + waUrl + '" target="_blank" rel="noopener noreferrer" class="btn-pill-sm" style="background:var(--whatsapp);">Send Order on WhatsApp</a>' +
+            (order.receiptDataUrl ? '<a href="' + order.receiptDataUrl + '" download="' + esc(orderId + '-receipt.jpg') + '" class="btn-pill-sm" style="background:#f3eaf4;color:var(--ink);">Save Receipt Image</a>' : '') +
             '<button type="button" class="btn-pill-sm" data-nav-page="orders">View in Orders Inbox →</button>' +
           '</div>';
         showToast("Order " + orderId + " sent on WhatsApp");
@@ -1086,7 +1211,7 @@
         if (e.target && e.target.id === "copyMainAccBtn") { navigator.clipboard && navigator.clipboard.writeText(STORE.accountNumber); showToast("Copied 8133802225"); }
       });
 
-      document.addEventListener("input", e => { if (e.target && e.target.id === "customAmountInput") { state.customAmount = e.target.value; syncSendOrderHref(); } });
+      document.addEventListener("input", e => { if (e.target && e.target.id === "customAmountInput") { state.customAmount = e.target.value; syncSendOrderHref(); scheduleCompositeReceipt(); } });
     }
     init();
   </script>
