@@ -550,8 +550,7 @@
               </div>
 
               <div class="btn-row">
-                <button type="submit" class="btn-solid-wa">Submit Order &amp; Send to 08133802225</button>
-                <button type="button" id="shareWaReceiptBtn" class="btn-outline-plum">Share Receipt File</button>
+                <a id="sendOrderLink" href="https://api.whatsapp.com/send?phone=2348133802225" target="_blank" rel="noopener noreferrer" class="btn-solid-wa">Send Order</a>
               </div>
               <div id="confirmedReceiptCard" style="display:none; margin-top:16px; padding:16px; border-radius:16px; border:1px solid #b5e5cf; background:#f2fbf6;"></div>
             </form>
@@ -845,7 +844,7 @@
       const waText = state.cart.length
         ? "Hello Vken’s Cosmetics, I would like to order:\n\n" + lines + "\n\nTotal: " + fmt(cartTotal()) + "\nPayment Account: OPay " + STORE.accountNumber + " (" + STORE.accountName + ")"
         : "Hello Vken’s Cosmetics, I would like to make an order.";
-      $("drawerWhatsappBtn").href = "https://wa.me/" + STORE.whatsapp + "?text=" + encodeURIComponent(waText);
+      $("drawerWhatsappBtn").href = "https://api.whatsapp.com/send?phone=" + STORE.whatsapp + "&text=" + encodeURIComponent(waText);
     }
 
     function renderPayment() {
@@ -862,6 +861,7 @@
       const total = cartTotal();
       $("amountBoxLabel").textContent = total > 0 ? "Your Cart Total" : "Enter Transfer Amount (₦)";
       $("amountBoxControl").innerHTML = total > 0 ? '<strong class="tabular-nums" style="font-size:1.5rem;color:var(--plum-mid);">' + fmt(total) + '</strong>' : '<input type="number" id="customAmountInput" value="' + esc(state.customAmount) + '" placeholder="e.g. 10000" class="form-input" style="width:170px;font-weight:700;" />';
+      if (typeof syncSendOrderHref === "function") syncSendOrderHref();
     }
 
     function renderInbox() {
@@ -909,7 +909,44 @@
     function closeModal() { $("productModal").classList.remove("open"); $("modalBackdrop").classList.remove("open"); }
     function openCart(open) { $("cartDrawer").classList.toggle("open", open); $("drawerBackdrop").classList.toggle("open", open); }
 
+    function makeOrderId() {
+      return "VK-" + String(new Date().getFullYear()).slice(-2) + Math.floor(1000 + Math.random() * 9000);
+    }
+
+    function buildOrderMessageText(order) {
+      const items = order ? order.items : state.cart;
+      const itemsText = items && items.length
+        ? items.map(i => "• " + i.name + " x" + i.qty + " = " + fmt(i.price * i.qty)).join("\n")
+        : "• Direct / Custom Store Order";
+      const amt = order ? order.amount : (cartTotal() || Number(state.customAmount || 0));
+      const ch = order ? order.channel : (state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay"));
+      return [
+        "Hello Vken’s Cosmetics,",
+        order ? "*Order ID:* " + order.id : "*Order ID:* " + (state.draftOrderId || makeOrderId()),
+        "I have paid via *" + ch + "* to *OPay " + STORE.accountNumber + " (" + STORE.accountName + ")*.",
+        "",
+        "*Customer:* " + (order ? order.name : ($("custName").value.trim() || "Not provided")),
+        "*Phone:* " + (order ? order.phone : ($("custPhone").value.trim() || "Not provided")),
+        "*Delivery Address:* " + (order ? order.address : ($("custAddress").value.trim() || "Not provided")),
+        "*Amount Paid:* " + (amt > 0 ? fmt(amt) : "To be confirmed"),
+        "*Sender / Ref:* " + ((order && order.ref) || $("custRef").value.trim() || "See attached receipt"),
+        "",
+        "*Items:*",
+        itemsText
+      ].filter(Boolean).join("\n");
+    }
+
+    function getDirectWaUrl(order) {
+      return "https://api.whatsapp.com/send?phone=" + STORE.whatsapp + "&text=" + encodeURIComponent(buildOrderMessageText(order));
+    }
+
+    function syncSendOrderHref() {
+      const link = $("sendOrderLink");
+      if (link) link.href = getDirectWaUrl(null);
+    }
+
     function init() {
+      state.draftOrderId = makeOrderId();
       $("footerYear").textContent = new Date().getFullYear();
       $("otherBankSelect").innerHTML = BANKS.map(b => '<option value="' + esc(b) + '">' + esc(b) + '</option>').join("");
       loadSaved(); renderShop(); renderCart(); renderPayment(); renderInbox();
@@ -970,68 +1007,57 @@
         $("receiptPreviewBox").style.display = "none"; $("receiptDropzone").style.display = "flex";
       });
 
-      function buildOrderMessageText(order) {
-        const items = order ? order.items : state.cart;
-        const itemsText = items && items.length
-          ? items.map(i => "• " + i.name + " x" + i.qty + " = " + fmt(i.price * i.qty)).join("\n")
-          : "• Direct / Custom Store Order";
-        const amt = order ? order.amount : (cartTotal() || Number(state.customAmount || 0));
-        const ch = order ? order.channel : (state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay"));
-        return [
-          "Hello Vken’s Cosmetics,",
-          order ? "*Order ID:* " + order.id : "",
-          "I have paid via *" + ch + "* to *OPay " + STORE.accountNumber + " (" + STORE.accountName + ")*.",
-          "",
-          "*Customer:* " + (order ? order.name : ($("custName").value.trim() || "Not provided")),
-          "*Phone:* " + (order ? order.phone : ($("custPhone").value.trim() || "Not provided")),
-          "*Delivery Address:* " + (order ? order.address : ($("custAddress").value.trim() || "Not provided")),
-          "*Amount Paid:* " + (amt > 0 ? fmt(amt) : "To be confirmed"),
-          "*Sender / Ref:* " + ((order && order.ref) || $("custRef").value.trim() || "See attached receipt"),
-          "",
-          "*Items:*",
-          itemsText
-        ].filter(Boolean).join("\n");
-      }
+      ["custName", "custPhone", "custAddress", "custRef"].forEach(id => {
+        const el = $(id);
+        if (el) el.addEventListener("input", syncSendOrderHref);
+      });
+      syncSendOrderHref();
 
-      function sendOrderDirectToNumber(order, receiptFile) {
-        const text = buildOrderMessageText(order);
-        const waUrl = "https://wa.me/" + STORE.whatsapp + "?text=" + encodeURIComponent(text);
-        if (receiptFile && navigator.canShare && navigator.canShare({ files: [receiptFile] })) {
-          navigator.share({ title: "Vken’s Cosmetics Order " + (order ? order.id : ""), text, files: [receiptFile] }).catch(() => {
-            const a = document.createElement("a"); a.href = waUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.appendChild(a); a.click(); a.remove();
-          });
-          return waUrl;
-        }
-        const a = document.createElement("a"); a.href = waUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.appendChild(a); a.click(); a.remove();
-        return waUrl;
-      }
-
-      $("paymentReceiptForm").addEventListener("submit", e => {
-        e.preventDefault();
+      function recordSubmittedOrder() {
         const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim(), ref = $("custRef").value.trim();
-        if (!name || !phone || !address) return showToast("Please fill in your name, phone, and address");
-        const orderId = "VK-" + String(new Date().getFullYear()).slice(-2) + Math.floor(1000 + Math.random() * 9000);
+        const orderId = state.draftOrderId;
         const amount = cartTotal() || Number(state.customAmount || 0);
         const channel = state.payMethod === "other-bank" ? state.selectedBank : (PAYMENT_METHODS.find(x => x.id === state.payMethod)?.name || "OPay");
         const order = { id:orderId, name, phone, address, ref, channel, amount, items:[...state.cart], receiptDataUrl:state.receipt ? state.receipt.dataUrl : null, date:new Date().toLocaleString() };
-        const receiptFile = state.receipt ? state.receipt.file : null;
+        const waUrl = getDirectWaUrl(order);
         state.orders.unshift(order); saveOrders();
         if (state.cart.length) { state.cart = []; saveCart(); renderCart(); }
         renderInbox();
-        const waUrl = sendOrderDirectToNumber(order, receiptFile);
+        state.draftOrderId = makeOrderId();
+        syncSendOrderHref();
         const card = $("confirmedReceiptCard");
         card.style.display = "block";
-        card.innerHTML = '<strong>Order ' + esc(orderId) + ' Sent to 08133802225</strong>' +
+        card.innerHTML = '<strong>Order ' + esc(orderId) + ' Sent via WhatsApp</strong>' +
           (order.receiptDataUrl ? '<div class="receipt-img-frame"><img src="' + order.receiptDataUrl + '" alt="Order receipt" data-zoom-img="' + order.receiptDataUrl + '" /></div>' : '') +
           '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<a href="' + waUrl + '" target="_blank" rel="noopener noreferrer" class="btn-pill-sm" style="background:var(--whatsapp);">Open WhatsApp (08133802225)</a>' +
+            '<a href="' + waUrl + '" target="_blank" rel="noopener noreferrer" class="btn-pill-sm" style="background:var(--whatsapp);">Send Order on WhatsApp</a>' +
             '<button type="button" class="btn-pill-sm" data-nav-page="orders">View in Orders Inbox →</button>' +
           '</div>';
-        showToast("Sending Order " + orderId + " directly to 08133802225");
+        showToast("Order " + orderId + " sent on WhatsApp");
+        return waUrl;
+      }
+
+      $("sendOrderLink").addEventListener("click", e => {
+        const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim();
+        if (!name || !phone || !address) {
+          e.preventDefault();
+          $("paymentReceiptForm").reportValidity();
+          showToast("Please fill in your name, phone, and address");
+          return;
+        }
+        $("sendOrderLink").href = getDirectWaUrl(null);
+        recordSubmittedOrder();
       });
 
-      $("shareWaReceiptBtn").addEventListener("click", () => {
-        sendOrderDirectToNumber(state.orders[0] || null, state.receipt ? state.receipt.file : null);
+      $("paymentReceiptForm").addEventListener("submit", e => {
+        e.preventDefault();
+        const name = $("custName").value.trim(), phone = $("custPhone").value.trim(), address = $("custAddress").value.trim();
+        if (!name || !phone || !address) {
+          $("paymentReceiptForm").reportValidity();
+          return showToast("Please fill in your name, phone, and address");
+        }
+        const waUrl = recordSubmittedOrder();
+        window.location.href = waUrl;
       });
 
       $("copyEmailBtn").addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(STORE.email); showToast("Copied " + STORE.email); });
@@ -1060,7 +1086,7 @@
         if (e.target && e.target.id === "copyMainAccBtn") { navigator.clipboard && navigator.clipboard.writeText(STORE.accountNumber); showToast("Copied 8133802225"); }
       });
 
-      document.addEventListener("input", e => { if (e.target && e.target.id === "customAmountInput") state.customAmount = e.target.value; });
+      document.addEventListener("input", e => { if (e.target && e.target.id === "customAmountInput") { state.customAmount = e.target.value; syncSendOrderHref(); } });
     }
     init();
   </script>
